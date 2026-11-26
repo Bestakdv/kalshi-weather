@@ -122,11 +122,11 @@ def test_degree_sign_survives_misleading_header() -> None:
 
 def test_get_orderbook_depth_param() -> None:
     c, sess, _ = make(lambda u, p: ok("orderbook.json"))
-    book = c.get_orderbook("T1")
-    assert book.ticker == "T1"
-    assert sess.urls == [f"{PRIMARY}/markets/T1/orderbook"]
+    book = c.get_orderbook("MKT1")
+    assert book.ticker == "MKT1"
+    assert sess.urls == [f"{PRIMARY}/markets/MKT1/orderbook"]
     assert "depth" not in sess.calls[0]["params"]
-    c.get_orderbook("T1", depth=5)
+    c.get_orderbook("MKT1", depth=5)
     assert sess.calls[1]["params"]["depth"] == 5
 
 
@@ -495,3 +495,22 @@ def test_subpackage_imports_nothing_from_kweather_outside_itself() -> None:
         src = f.read_text(encoding="utf-8")
         assert not pat.search(src), f"{f.name} imports kweather outside kalshi_client"
         assert not rel.search(src), f"{f.name} uses a parent-relative import"
+
+
+def test_list_markets_min_close_ts_sent_as_int_seconds() -> None:
+    c, sess, _ = make(lambda u, p: ok("markets_page.json"))
+    c.list_markets(series_ticker="KXHIGHNY", min_close_ts=datetime(2026, 11, 19, 12, tzinfo=UTC))
+    assert sess.calls[0]["params"]["min_close_ts"] == 1795089600
+
+
+def test_list_markets_min_close_ts_omitted_by_default() -> None:
+    c, sess, _ = make(lambda u, p: ok("markets_page.json"))
+    c.list_markets()
+    assert "min_close_ts" not in sess.calls[0]["params"]
+
+
+def test_list_markets_min_close_ts_naive_datetime_rejected() -> None:
+    c, sess, _ = make(lambda u, p: ok("markets_page.json"))
+    with pytest.raises(ValueError, match="min_close_ts"):
+        c.list_markets(min_close_ts=datetime(2026, 11, 19, 12))
+    assert sess.calls == []

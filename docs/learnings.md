@@ -56,6 +56,18 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 | 2026-11-26 | Series `fee_type` values: `quadratic`, `quadratic_with_maker_fees`, `quadratic_with_combo_maker_fees`, `flat`. Our code treats only `quadratic` as maker-fee-free and refuses the others | [Get series](https://docs.kalshi.com/api-reference/market/get-series) |
 | 2026-11-26 | Kalshi's own fee accounting rounds per fill to sub-cent precision with a rebate accumulator; we use the conservative whole-cent ceiling per order, which can only overstate fees | [Fee rounding](https://docs.kalshi.com/getting_started/fee_rounding) |
 | 2026-11-26 | Kalshi event deep link: `https://kalshi.com/markets/{series_lower}/{event_lower}` (e.g. `/markets/kxhighny/kxhighny-26nov27`) redirects to the canonical event page; the bare `/markets/{series_lower}` opens the current day's event | Checked by hand in a browser |
+| 2026-11-26 | 50 series match `^KXHIGH[A-Z]+$`. They include US cities under `KXHIGHT*` (Phoenix, DC, Boston…), international ones (London, Tokyo… no CLI code), an hourly NYC series, a national "US high" series and old NWS-settled Houston/Denver series. Discovery filters on `frequency == "daily"`, exactly one CLI code in the rules, and recent volume | Live `GET /series?category=Climate and Weather` |
+| 2026-11-26 | Recent volume per series: `/markets?series_ticker=…&min_close_ts=<7 days ago>` returns that week's markets (e.g. KXHIGHTPHX: 54 markets, ~219k contracts); inactive series return none | Live calls |
+| 2026-11-26 | Open-Meteo forecast model ids that work: `gfs_seamless`, `ecmwf_ifs025`, `icon_seamless`, `gem_seamless`; multi-model responses use keys like `temperature_2m_gfs_seamless`; no run time in the response | [Forecast API](https://open-meteo.com/en/docs), live call |
+| 2026-11-26 | Model run times come from `https://api.open-meteo.com/data/<dir>/static/meta.json` (`last_run_initialisation_time`, `last_run_availability_time`, unix seconds). Working dirs: `ncep_gfs025`, `ecmwf_ifs025`, `dwd_icon`, `cmc_gem_gdps`, `ncep_nbm_conus` | Live calls |
+| 2026-11-26 | GEM's metadata at `cmc_gem_gdps` stopped updating on 2026-05-26 even though GEM forecasts are current; the live directory is `cmc_gem_gdps_15km`. Ensemble run times live at `ncep_gefs025` and `ecmwf_ifs025_ensemble`. The snapshot now notes any model run older than 48 hours | Live calls |
+| 2026-11-26 | When only one model is requested, Open-Meteo drops the model suffix from keys (`temperature_2m`, `temperature_2m_member01`); the client adds it back | Live call |
+| 2026-11-26 | Previous Runs: `temperature_2m_previous_dayN` is "the value predicted 24 hours before valid time" × N. For NYC, GFS/ECMWF/ICON/GEM are empty on 2024-01-15 but complete from 2024-02-15; NBM is empty through mid-2024 and complete by 2025-01-15 | [Previous Runs API](https://open-meteo.com/en/docs/previous-runs-api), live calls |
+| 2026-11-26 | Ensemble API (`ensemble-api.open-meteo.com/v1/ensemble`): request `models=gfs025,ecmwf_ifs025`, but response keys say `ncep_gefs025` (control + 30 members) and `ecmwf_ifs025_ensemble` (control + 50), e.g. `temperature_2m_member01_ncep_gefs025`; about 3 days of history | [Ensemble API](https://open-meteo.com/en/docs/ensemble-api), live call |
+| 2026-11-26 | Open-Meteo free tier: non-commercial only, < 600 calls/min, 5,000/hour, 10,000/day, no API key | [Open-Meteo terms](https://open-meteo.com/en/terms) |
+| 2026-11-26 | IEM CLI JSON: `json/cli.py?station=KNYC&year=2026` → `{"results": [...]}` with `valid`, `high`, `low`, …; missing is `"M"`, trace `"T"` | [IEM cli.py help](https://mesonet.agron.iastate.edu/json/cli.py?help), live call |
+| 2026-11-26 | IEM raw METAR: `cgi-bin/request/asos.py?station=NYC&data=metar&sts=…Z&ets=…Z&tz=Etc/UTC&format=onlycomma&latlon=no&report_type=3` returns `station,valid,metar` CSV (3-letter id, no K) | Live call |
+| 2026-11-26 | NWS station API `api.weather.gov/stations/KNYC`: name "New York City, Central Park", GeoJSON coordinates `[lon, lat]`, elevation in metres, `timeZone` "America/New_York"; a User-Agent is required | [NWS API docs](https://www.weather.gov/documentation/services-web-api), live call |
 | 2026-11-26 | Latest GitHub Actions: `actions/checkout` v7, `actions/setup-python` v7 | GitHub releases API |
 
 ## Decisions
@@ -63,7 +75,7 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 | Date | Decision | Why |
 |---|---|---|
 | 2026-11-26 | Repo starts private and goes public before the dashboard is built | Keep work private while building; Pages and a visible track record need a public repo |
-| 2026-11-26 | Only code, README, reports and this file are pushed; the build spec and research notes stay local | Keep the repo focused on the project itself |
+| 2026-11-26 | Only code, README, reports and this file are pushed; planning notes stay local | Keep the repo focused on the project itself |
 | 2026-11-26 | Commits use GitHub's noreply email | Commit emails become public when the repo does |
 
 ## Surprises
@@ -72,6 +84,10 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 
 - The `°` sign in market subtitles turns into `Â°` if the response bytes are decoded with the wrong encoding (Windows defaults to cp1252). A check comparing the subtitle to the strike would then fail everywhere. All HTTP code decodes the raw bytes as UTF-8 explicitly.
 - Money math uses `Decimal`, not `float`: 0.07 × 100 × 0.5 × 0.5 should be exactly $1.75, but floating-point error can make it slightly more, and rounding up then charges $1.76.
+
+- The first live snapshot passed every unit test and still logged GEM with a run time six months old. The fixtures were real but old, so only a live run could catch a data source that quietly moved. Every data pipeline now gets one live run and a look at the actual numbers before it ships.
+- GEFS (GFS's 31-member ensemble) ran 2–7 °F warmer than deterministic GFS for NYC during an overnight warm front. The hours line up, so it's a real model difference, not a parsing bug. That's why both are recorded and the model will learn how much to trust each.
+- NYC's Nov 27 high is forecast for around 4 AM, during the night, not the afternoon. Highs don't always happen in the afternoon, which is one more reason the climate-day window matters.
 
 ## Paper trading log
 

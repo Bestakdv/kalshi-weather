@@ -1,0 +1,79 @@
+name: scan
+
+on:
+  schedule:
+    - cron: "20 12 * * *"
+    - cron: "20 15 * * *"
+    - cron: "20 19 * * *"
+    - cron: "20 23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          ref: data
+          path: datastore
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - run: pip install .
+
+      - name: Record snapshot
+        run: python -m kweather snapshot --data-dir datastore
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+
+      - name: Commit data
+        if: always()
+        working-directory: datastore
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git commit -m "data: snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for attempt in 1 2 3; do
+            if git pull --rebase && git push; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed."
+            sleep $((attempt * 5))
+          done
+          echo "Could not push after 3 attempts." >&2
+          exit 1
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then
+            echo "NTFY_TOPIC is not set; skipping notification."
+            exit 0
+          fi
+          jq -n --arg topic "$NTFY_TOPIC" --arg msg "Run failed: $RUN_URL" \
+            '{topic: $topic, title: "scan workflow failed", message: $msg, priority: 4, tags: ["warning"]}' \
+            | curl --fail --silent --show-error \
+                -H "Content-Type: application/json" \
+                --data-binary @- https://ntfy.sh/ > /dev/null
