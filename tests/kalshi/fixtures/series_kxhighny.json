@@ -1,0 +1,24 @@
+{
+ "series": {
+  "categories": [
+   "Climate and Weather"
+  ],
+  "category": "Climate and Weather",
+  "exchange_index": 0,
+  "fee_multiplier": 1,
+  "fee_type": "quadratic",
+  "frequency": "daily",
+  "last_updated_ts": "2026-11-23T16:08:47.807918Z",
+  "settlement_sources": [
+   {
+    "name": "The Weather Company",
+    "url": "https://weather.com/kalshi"
+   }
+  ],
+  "tags": [
+   "Daily temperature"
+  ],
+  "ticker": "KXHIGHNY",
+  "title": "Highest temperature in NYC"
+ }
+}
