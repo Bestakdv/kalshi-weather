@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local data and caches (bot data lives on the `data` branch)
+datastore/
+cache/
+site/
+
+# Secrets
+.env
