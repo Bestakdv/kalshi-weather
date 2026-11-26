@@ -1,6 +1,6 @@
 # Learnings
 
-A running log of what this project taught me: concepts in plain language, facts checked against official sources (with date and link), decisions and why they were made, and surprises. Updated before every commit point.
+A running log of what this project taught me: concepts in plain language, facts checked against official sources (with date and link), decisions and why they were made, and surprises. Updated as the project goes.
 
 ## Concepts
 
@@ -19,16 +19,16 @@ If you train on forecasts that were made *after* the moment you pretend to decid
 ### Fees eat small edges
 Kalshi's taker fee is `ceil_to_cent(0.07 × contracts × price × (1 − price))`. One contract at 50¢ costs 2¢ in fees, which is as large as a typical edge. Resting limit orders (maker orders) appear to pay no fee on weather markets.
 
-### Retries with exponential backoff (Phase 1)
+### Retries with exponential backoff
 Web APIs fail now and then: a 429 means "you're asking too fast", and a 5xx means the server had a problem. The fix is to wait and try again, doubling the wait each time (1 s, 2 s, 4 s), so a struggling server isn't hammered. If the server sends a `Retry-After` header, we wait exactly that long instead (capped at 60 s). Other 4xx errors such as 400 or 404 mean *our* request is wrong, so retrying won't help: those fail immediately with the URL in the error.
 
-### Testing code that sleeps or talks to the network (Phase 1)
+### Testing code that sleeps or talks to the network
 The HTTP, Kalshi and ntfy clients take `session`, `sleep` and `clock` as constructor arguments ("dependency injection"). Real code gets `requests.Session()`, `time.sleep` and `time.monotonic`. Tests pass fakes: a session that returns canned responses, and a clock that only moves when the fake `sleep` is called. So the tests run in milliseconds, never touch the internet, and can assert things like "it waited 1, 2, then 4 seconds".
 
-### Fixtures (Phase 1)
+### Fixtures
 A fixture is a saved copy of a real API response, trimmed down and stored in `tests/kalshi/fixtures/`. Tests parse these instead of calling Kalshi, so they check our code against the real response shape and give the same result on every run, even if the API is down.
 
-### Why the reusable subpackages import nothing from the project (Phase 1)
+### Why the reusable subpackages import nothing from the project
 `kalshi_client` and `ntfy` don't import anything else from `kweather`, and a test enforces that. They can be copied into another project unchanged. It's also why `kalshi_client` has its own small retry loop instead of using `kweather/http.py`.
 
 ## Verified facts
@@ -62,7 +62,7 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 
 | Date | Decision | Why |
 |---|---|---|
-| 2026-11-26 | Repo starts private and goes public before the dashboard phase | Keep work private while building; Pages and a visible track record need a public repo |
+| 2026-11-26 | Repo starts private and goes public before the dashboard is built | Keep work private while building; Pages and a visible track record need a public repo |
 | 2026-11-26 | Only code, README, reports and this file are pushed; the build spec and research notes stay local | Keep the repo focused on the project itself |
 | 2026-11-26 | Commits use GitHub's noreply email | Commit emails become public when the repo does |
 
@@ -75,4 +75,4 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 
 ## Paper trading log
 
-(Starts in Phase 7.)
+(Starts once alerts are live.)
