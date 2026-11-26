@@ -1,0 +1,42 @@
+[kalshi]
+base_url = "https://external-api.kalshi.com/trade-api/v2"
+fallback_base_url = "https://api.elections.kalshi.com/trade-api/v2"
+min_delay_s = 0.25
+series_regex = "^KXHIGH[A-Z]+$"     # daily highs only (D6)
+max_cities = 5                       # top N by 7-day volume among valid US series
+expected_fee_type = "quadratic"
+expected_fee_multiplier = 1
+expected_settlement_source = "The Weather Company"
+
+[weather]
+deterministic_models = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless", "gem_seamless"]  # T5 verifies names
+nbm_model = "ncep_nbm_conus"         # used only if T5 confirms Previous Runs coverage
+ensemble_models = ["gfs025", "ecmwf_ifs025"]
+availability_lag_h = { gfs_seamless = 5, ecmwf_ifs025 = 8, icon_seamless = 5, gem_seamless = 6, ncep_nbm_conus = 2 }
+
+[model]
+training_start = "2024-01-01"
+min_training_days = 365
+recent_bias_halflife_days = 10
+sigma_floor_f = 1.0
+
+[trading]
+bankroll = 50.0
+blend_weight_model = 0.5             # w in p_used = w*p_model + (1-w)*p_market
+min_edge = 0.03                      # on p_used, after fees (D7)
+kelly_fraction = 0.25
+max_trade_frac = 0.05                # worst-case loss per trade
+max_event_frac = 0.05                # worst-case loss per city-day, all positions together
+max_day_frac = 0.15                  # worst-case loss across all city-days settling the same date
+daily_loss_stop_frac = 0.10          # realized paper loss today >= this -> no new alerts today
+drawdown_halve_frac = 0.20
+drawdown_stop_frac = 0.35
+min_ask_size = 5                     # contracts visible at the price
+min_contracts = 1
+sanity_gap = 0.20                    # |p_model - p_market| above this on a liquid bracket -> "check" note, no alert
+liquid_open_interest = 500
+realert_edge_increase = 0.02
+
+[alerts]
+cancel_by_minutes_before_next_scan = 10
+summary_run_utc = "12:20"
