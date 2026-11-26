@@ -318,3 +318,8 @@ def test_candle_malformed_number_names_field() -> None:
 def test_candle_missing_end_period_ts() -> None:
     with pytest.raises(ValueError, match="end_period_ts"):
         parse_candle({"price": {}})
+
+
+def test_parse_market_rules_secondary() -> None:
+    assert parse_market(market(rules_secondary="Second text")).rules_secondary == "Second text"
+    assert parse_market(market(rules_secondary=_MISSING)).rules_secondary == ""

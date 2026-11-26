@@ -170,7 +170,12 @@ class KalshiClient:
         series_ticker: str | None = None,
         status: str | None = None,
         event_ticker: str | None = None,
+        min_close_ts: datetime | None = None,
     ) -> list[Market]:
+        if min_close_ts is not None and (
+            min_close_ts.tzinfo is None or min_close_ts.utcoffset() is None
+        ):
+            raise ValueError("min_close_ts must be an aware datetime")
         params: dict[str, Any] = {"limit": 1000}
         if series_ticker:
             params["series_ticker"] = series_ticker
@@ -178,6 +183,8 @@ class KalshiClient:
             params["status"] = status
         if event_ticker:
             params["event_ticker"] = event_ticker
+        if min_close_ts is not None:
+            params["min_close_ts"] = int(min_close_ts.timestamp())
         out: dict[str, Market] = {}
         seen_cursors: set[str] = set()
         while True:

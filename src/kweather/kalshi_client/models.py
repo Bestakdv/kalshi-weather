@@ -109,6 +109,7 @@ class Market:
     yes_sub_title: str
     no_sub_title: str
     rules_primary: str
+    rules_secondary: str
     open_time: datetime | None
     close_time: datetime | None
     yes_bid: Decimal | None
@@ -246,6 +247,7 @@ def parse_market(d: Mapping[str, Any]) -> Market:
         yes_sub_title=_str(d.get("yes_sub_title")),
         no_sub_title=_str(d.get("no_sub_title")),
         rules_primary=_str(d.get("rules_primary")),
+        rules_secondary=_str(d.get("rules_secondary")),
         open_time=_dt(d.get("open_time"), "open_time", t),
         close_time=_dt(d.get("close_time"), "close_time", t),
         yes_bid=_dec(d.get("yes_bid_dollars"), "yes_bid_dollars", t),
