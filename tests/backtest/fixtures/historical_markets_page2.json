@@ -1,0 +1,165 @@
+{
+ "cursor": "",
+ "markets": [
+  {
+   "ticker": "KXHIGHNY-25JAN15-T36",
+   "event_ticker": "KXHIGHNY-25JAN15",
+   "status": "finalized",
+   "strike_type": "greater",
+   "floor_strike": 36,
+   "yes_sub_title": "37° or above",
+   "no_sub_title": "37° or above",
+   "rules_primary": "If the highest temperature recorded in Central Park, New York for January 15, 2025 as reported by the National Weather Service's Daily Climate Report, is greater than 36°, then the market resolves to Yes.",
+   "rules_secondary": "Please be advised to check to see what temperatures have occurred previously in ",
+   "open_time": "2025-01-14T15:00:00Z",
+   "close_time": "2025-01-16T04:59:00Z",
+   "result": "no",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "volume_fp": "1415.00",
+   "open_interest_fp": "0.00",
+   "last_price_dollars": "0.1100",
+   "settlement_ts": "2025-01-16T13:01:31.568921Z"
+  },
+  {
+   "ticker": "KXHIGHNY-25JAN15-B35.5",
+   "event_ticker": "KXHIGHNY-25JAN15",
+   "status": "finalized",
+   "strike_type": "between",
+   "floor_strike": 35,
+   "cap_strike": 36,
+   "yes_sub_title": "35° to 36°",
+   "no_sub_title": "35° to 36°",
+   "rules_primary": "If the highest temperature recorded in Central Park, New York for January 15, 2025 as reported by the National Weather Service's Daily Climate Report, is between 35-36°, then the market resolves to Yes.",
+   "rules_secondary": "Please be advised to check to see what temperatures have occurred previously in ",
+   "open_time": "2025-01-14T15:00:00Z",
+   "close_time": "2025-01-16T04:59:00Z",
+   "result": "no",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "volume_fp": "3996.00",
+   "open_interest_fp": "0.00",
+   "last_price_dollars": "0.0100",
+   "settlement_ts": "2025-01-16T13:01:31.568921Z"
+  },
+  {
+   "ticker": "KXHIGHNY-25JAN15-B33.5",
+   "event_ticker": "KXHIGHNY-25JAN15",
+   "status": "finalized",
+   "strike_type": "between",
+   "floor_strike": 33,
+   "cap_strike": 34,
+   "yes_sub_title": "33° to 34°",
+   "no_sub_title": "33° to 34°",
+   "rules_primary": "If the highest temperature recorded in Central Park, New York for January 15, 2025 as reported by the National Weather Service's Daily Climate Report, is between 33-34°, then the market resolves to Yes.",
+   "rules_secondary": "Please be advised to check to see what temperatures have occurred previously in ",
+   "open_time": "2025-01-14T15:00:00Z",
+   "close_time": "2025-01-16T04:59:00Z",
+   "result": "no",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "volume_fp": "18553.00",
+   "open_interest_fp": "0.00",
+   "last_price_dollars": "0.0100",
+   "settlement_ts": "2025-01-16T13:01:31.568921Z"
+  },
+  {
+   "ticker": "KXHIGHNY-25JAN15-B31.5",
+   "event_ticker": "KXHIGHNY-25JAN15",
+   "status": "finalized",
+   "strike_type": "between",
+   "floor_strike": 31,
+   "cap_strike": 32,
+   "yes_sub_title": "31° to 32°",
+   "no_sub_title": "31° to 32°",
+   "rules_primary": "If the highest temperature recorded in Central Park, New York for January 15, 2025 as reported by the National Weather Service's Daily Climate Report, is between 31-32°, then the market resolves to Yes.",
+   "rules_secondary": "Please be advised to check to see what temperatures have occurred previously in ",
+   "open_time": "2025-01-14T15:00:00Z",
+   "close_time": "2025-01-16T04:59:00Z",
+   "result": "yes",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "volume_fp": "32896.00",
+   "open_interest_fp": "0.00",
+   "last_price_dollars": "0.9900",
+   "settlement_ts": "2025-01-16T13:01:31.568921Z"
+  },
+  {
+   "ticker": "KXHIGHNY-25JAN15-B29.5",
+   "event_ticker": "KXHIGHNY-25JAN15",
+   "status": "finalized",
+   "strike_type": "between",
+   "floor_strike": 29,
+   "cap_strike": 30,
+   "yes_sub_title": "29° to 30°",
+   "no_sub_title": "29° to 30°",
+   "rules_primary": "If the highest temperature recorded in Central Park, New York for January 15, 2025 as reported by the National Weather Service's Daily Climate Report, is between 29-30°, then the market resolves to Yes.",
+   "rules_secondary": "Please be advised to check to see what temperatures have occurred previously in ",
+   "open_time": "2025-01-14T15:00:00Z",
+   "close_time": "2025-01-16T04:59:00Z",
+   "result": "no",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "volume_fp": "24007.00",
+   "open_interest_fp": "0.00",
+   "last_price_dollars": "0.0100",
+   "settlement_ts": "2025-01-16T13:01:31.568921Z"
+  },
+  {
+   "ticker": "KXHIGHNY-25JAN15-T29",
+   "event_ticker": "KXHIGHNY-25JAN15",
+   "status": "finalized",
+   "strike_type": "less",
+   "cap_strike": 29,
+   "yes_sub_title": "28° or below",
+   "no_sub_title": "28° or below",
+   "rules_primary": "If the highest temperature recorded in Central Park, New York for January 15, 2025 as reported by the National Weather Service's Daily Climate Report, is less than 29°, then the market resolves to Yes.",
+   "rules_secondary": "Please be advised to check to see what temperatures have occurred previously in ",
+   "open_time": "2025-01-14T15:00:00Z",
+   "close_time": "2025-01-16T04:59:00Z",
+   "result": "no",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "volume_fp": "280.00",
+   "open_interest_fp": "0.00",
+   "last_price_dollars": "0.0100",
+   "settlement_ts": "2025-01-16T13:01:31.568921Z"
+  }
+ ]
+}

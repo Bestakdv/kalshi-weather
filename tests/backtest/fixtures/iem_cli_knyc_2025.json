@@ -1,0 +1,25 @@
+{
+ "results": [
+  {
+   "station": "KNYC",
+   "valid": "2025-01-14",
+   "product": "202501150617-KOKX-CDUS41-CLINYC",
+   "high": 35,
+   "low": 25
+  },
+  {
+   "station": "KNYC",
+   "valid": "2025-01-15",
+   "product": "202501160619-KOKX-CDUS41-CLINYC",
+   "high": 32,
+   "low": 23
+  },
+  {
+   "station": "KNYC",
+   "valid": "2025-01-16",
+   "product": "202501170619-KOKX-CDUS41-CLINYC",
+   "high": 30,
+   "low": 23
+  }
+ ]
+}

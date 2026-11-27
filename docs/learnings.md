@@ -58,6 +58,9 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 | 2026-11-26 | Kalshi event deep link: `https://kalshi.com/markets/{series_lower}/{event_lower}` (e.g. `/markets/kxhighny/kxhighny-26nov27`) redirects to the canonical event page; the bare `/markets/{series_lower}` opens the current day's event | Checked by hand in a browser |
 | 2026-11-26 | 50 series match `^KXHIGH[A-Z]+$`. They include US cities under `KXHIGHT*` (Phoenix, DC, Boston…), international ones (London, Tokyo… no CLI code), an hourly NYC series, a national "US high" series and old NWS-settled Houston/Denver series. Discovery filters on `frequency == "daily"`, exactly one CLI code in the rules, and recent volume | Live `GET /series?category=Climate and Weather` |
 | 2026-11-26 | Recent volume per series: `/markets?series_ticker=…&min_close_ts=<7 days ago>` returns that week's markets (e.g. KXHIGHTPHX: 54 markets, ~219k contracts); inactive series return none | Live calls |
+| 2026-11-26 | Settlement switched to The Weather Company starting with the **climate day of 2026-08-14**: the last NWS-rules market closed 2026-08-14 04:59Z (for Aug 13) and the first TWC market closed 2026-08-15 05:00Z, for all five cities checked. Close times also moved from :59 to :00. This settles the Aug 14 vs Aug 27 disagreement between secondary sources | Live `GET /historical/markets` rules text |
+| 2026-11-26 | Market history: NYC and Chicago from Aug 2021, Miami from May 2023, Los Angeles from Jan 2025, San Francisco from Jan 2026 (about 9.6k, 9.6k, 7.4k, 3.8k and 1.5k settled markets before the cutoff) | Live `GET /historical/markets` |
+| 2026-11-26 | Event-level candles (`/series/{s}/events/{e}/candlesticks`) return all of an event's markets in one call, but only for events after the historical cutoff; older events return an empty list, so they need per-market historical candle calls | Live calls |
 | 2026-11-26 | Open-Meteo forecast model ids that work: `gfs_seamless`, `ecmwf_ifs025`, `icon_seamless`, `gem_seamless`; multi-model responses use keys like `temperature_2m_gfs_seamless`; no run time in the response | [Forecast API](https://open-meteo.com/en/docs), live call |
 | 2026-11-26 | Model run times come from `https://api.open-meteo.com/data/<dir>/static/meta.json` (`last_run_initialisation_time`, `last_run_availability_time`, unix seconds). Working dirs: `ncep_gfs025`, `ecmwf_ifs025`, `dwd_icon`, `cmc_gem_gdps`, `ncep_nbm_conus` | Live calls |
 | 2026-11-26 | GEM's metadata at `cmc_gem_gdps` stopped updating on 2026-05-26 even though GEM forecasts are current; the live directory is `cmc_gem_gdps_15km`. Ensemble run times live at `ncep_gefs025` and `ecmwf_ifs025_ensemble`. The snapshot now notes any model run older than 48 hours | Live calls |
@@ -69,6 +72,12 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 | 2026-11-26 | IEM raw METAR: `cgi-bin/request/asos.py?station=NYC&data=metar&sts=…Z&ets=…Z&tz=Etc/UTC&format=onlycomma&latlon=no&report_type=3` returns `station,valid,metar` CSV (3-letter id, no K) | Live call |
 | 2026-11-26 | NWS station API `api.weather.gov/stations/KNYC`: name "New York City, Central Park", GeoJSON coordinates `[lon, lat]`, elevation in metres, `timeZone` "America/New_York"; a User-Agent is required | [NWS API docs](https://www.weather.gov/documentation/services-web-api), live call |
 | 2026-11-26 | Latest GitHub Actions: `actions/checkout` v7, `actions/setup-python` v7 | GitHub releases API |
+| 2026-11-27 | `/historical/markets?series_ticker=…` ignores `min_close_ts` and returns the series' whole history (about 10 pages for NYC), so the client filters by close time itself | Live calls |
+| 2026-11-27 | Market rules before the 2026-08-14 switch cite no `(CLIxxx)` code; they name the station in words ("Central Park, New York"). The backfill only skips a market when a cited code differs from the series' station | Live `GET /historical/markets` |
+| 2026-11-27 | 25 winning NYC markets from Jan–Feb 2025 have no `strike_type` or strikes; the `yes_sub_title` still names the bracket, so the backfill falls back to it | Live `GET /historical/markets` |
+| 2026-11-27 | Historical candles skip hours with no change (14–34 per market instead of about 38), so the market price at a decision time is the last candle at or before it, with no age limit | Live historical candle calls |
+| 2026-11-27 | IEM climate reports start in early 2002 for KNYC, KMIA, KLAX and KSDF, and in 2012 for KMDW (Chicago Midway) | Live `json/cli.py` calls |
+| 2026-11-27 | The CLI high fell inside Kalshi's winning bracket on 2,859 of 2,860 city-days (2025-01 to 2026-11). The one miss, Miami 2026-08-29 (CLI 85 °F, Kalshi 90–91 °F), came after the switch to The Weather Company | Backfill summary |
 
 ## Decisions
 
@@ -77,6 +86,10 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 | 2026-11-26 | Repo starts private and goes public before the dashboard is built | Keep work private while building; Pages and a visible track record need a public repo |
 | 2026-11-26 | Only code, README, reports and this file are pushed; planning notes stay local | Keep the repo focused on the project itself |
 | 2026-11-26 | Commits use GitHub's noreply email | Commit emails become public when the repo does |
+| 2026-11-27 | Training forecasts come from Open-Meteo's Previous Runs API, using the freshest run that was already published at each decision time | Training on forecasts made after the decision would make the model look better than it really is |
+| 2026-11-27 | The recent-bias feature only uses official highs that were published by decision time (two days back for day-before decisions, one day back for same-day ones) | The official high comes out the morning after; using yesterday's high at 23:20 UTC the day before would leak it |
+| 2026-11-27 | NBM is left out of the first model | It has gaps before 2025 and changed version on 2026-04-30, which would bias a model trained across the change |
+| 2026-11-27 | Backtest data lives in `~/.kweather/`, outside the synced project folder | About 17k cached responses and large CSVs don't belong in cloud sync or git |
 
 ## Surprises
 
@@ -88,6 +101,11 @@ A fixture is a saved copy of a real API response, trimmed down and stored in `te
 - The first live snapshot passed every unit test and still logged GEM with a run time six months old. The fixtures were real but old, so only a live run could catch a data source that quietly moved. Every data pipeline now gets one live run and a look at the actual numbers before it ships.
 - GEFS (GFS's 31-member ensemble) ran 2–7 °F warmer than deterministic GFS for NYC during an overnight warm front. The hours line up, so it's a real model difference, not a parsing bug. That's why both are recorded and the model will learn how much to trust each.
 - NYC's Nov 27 high is forecast for around 4 AM, during the night, not the afternoon. Highs don't always happen in the afternoon, which is one more reason the climate-day window matters.
+- The first backtest required a two-sided quote on every bracket before scoring the market, and that threw out 59% of city-days. Dead tail brackets quoted 0¢ bid / 1¢ ask are normal, and more brackets die as the day gets closer, so the days that survived were the uncertain ones. The market looked worse on the morning of the day than the evening before, which is backwards. Scoring now treats a missing bid as 0¢ and a missing ask as 100¢ (a 0/1¢ tail counts as 0.5¢), and only an empty or crossed book drops an event. Whenever an evaluation drops rows, check that the drop isn't concentrated in one group.
+
+## Data collection
+
+- **2026-11-26 23:54Z:** first scheduled-workflow snapshot committed to the `data` branch (status ok, 60 markets across Chicago, Los Angeles, Miami, NYC and San Francisco; 33 s of snapshot time). From here the bot records quotes, order books, forecasts and ensemble members at 12:20, 15:20, 19:20 and 23:20 UTC.
 
 ## Paper trading log
 

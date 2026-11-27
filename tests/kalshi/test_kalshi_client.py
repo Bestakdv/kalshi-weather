@@ -514,3 +514,48 @@ def test_list_markets_min_close_ts_naive_datetime_rejected() -> None:
     with pytest.raises(ValueError, match="min_close_ts"):
         c.list_markets(min_close_ts=datetime(2026, 11, 19, 12))
     assert sess.calls == []
+
+
+# ---------- list_historical_markets ----------
+
+
+def _historical_paged(url: str, params: dict[str, Any]) -> Resp:
+    assert url == f"{PRIMARY}/historical/markets"
+    pages = {"": "historical_markets_page1.json", "c1": "historical_markets_page2.json"}
+    return ok(pages[params.get("cursor", "")])
+
+
+def test_list_historical_markets_follows_cursor_and_sends_series() -> None:
+    c, sess, _ = make(_historical_paged)
+    out = c.list_historical_markets("KXHIGHNY")
+    assert len(out) == 12
+    assert {m.event_ticker for m in out} == {"KXHIGHNY-26SEP26", "KXHIGHNY-25JAN15"}
+    assert len(sess.calls) == 2
+    for call in sess.calls:
+        assert call["params"]["series_ticker"] == "KXHIGHNY"
+        assert call["params"]["limit"] == 1000
+    assert "cursor" not in sess.calls[0]["params"]
+    assert sess.calls[1]["params"]["cursor"] == "c1"
+
+
+def test_list_historical_markets_filters_min_close_ts_client_side() -> None:
+    # The server ignores min_close_ts on /historical/markets, so the client filters.
+    c, sess, _ = make(_historical_paged)
+    out = c.list_historical_markets("KXHIGHNY", min_close_ts=datetime(2026, 1, 1, tzinfo=UTC))
+    assert {m.event_ticker for m in out} == {"KXHIGHNY-26SEP26"}
+    assert len(out) == 6
+    assert "min_close_ts" not in sess.calls[0]["params"]
+
+
+def test_list_historical_markets_dedupes_repeated_tickers() -> None:
+    page = json.loads(fx("historical_markets_page2.json"))
+    page["markets"] = page["markets"] + page["markets"][:2]
+    c, _, _ = make(lambda u, p: Resp(200, json.dumps(page).encode()))
+    assert len(c.list_historical_markets("KXHIGHNY")) == 6
+
+
+def test_list_historical_markets_naive_min_close_ts_rejected() -> None:
+    c, sess, _ = make(_historical_paged)
+    with pytest.raises(ValueError, match="min_close_ts"):
+        c.list_historical_markets("KXHIGHNY", min_close_ts=datetime(2026, 1, 1))
+    assert sess.calls == []

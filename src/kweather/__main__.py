@@ -2,10 +2,17 @@
 
 import argparse
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from kweather import __version__
+from kweather.backtest.dataset import (
+    BackfillOptions,
+    BackfillSources,
+    format_summary,
+    resolve_targets,
+    run_backfill,
+)
 from kweather.config import Config, ConfigError, load_config
 from kweather.http import HttpClient, default_user_agent
 from kweather.kalshi_client.client import KalshiClient
@@ -17,6 +24,53 @@ from kweather.weather.openmeteo import OpenMeteoClient
 
 COMMANDS = ("snapshot", "scan", "backfill", "fit", "backtest", "report", "fill", "settle")
 
+# Weather hosts get a slower pace than Kalshi: Open-Meteo counts long requests as several calls.
+_WEATHER_MIN_DELAY_S = 1.0
+
+
+def _iso_date(text: str) -> date:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a date YYYY-MM-DD, got {text!r}") from None
+
+
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got {text!r}")
+    return value
+
+
+def _add_backtest_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    home = Path.home() / ".kweather"
+    bt = sub.add_parser("backtest", help="walk-forward backtest and report from backfilled data")
+    bt.add_argument("--data-dir", type=Path, default=None, help=f"default {home / 'data'}")
+    bt.add_argument("--reports-dir", type=Path, default=Path("reports"))
+    bt.add_argument("--config", type=Path, default=Path("config.toml"))
+
+
+def _add_backfill_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    home = Path.home() / ".kweather"
+    bf = sub.add_parser("backfill", help="download historical CLI highs, forecasts and markets")
+    bf.add_argument("--data-dir", type=Path, default=None, help=f"default {home / 'data'}")
+    bf.add_argument("--cache-dir", type=Path, default=None, help=f"default {home / 'cache'}")
+    bf.add_argument("--config", type=Path, default=Path("config.toml"))
+    bf.add_argument("--series", default=None, help="comma list (default: discovered series)")
+    bf.add_argument("--markets-start", type=_iso_date, default=date(2025, 1, 1))
+    bf.add_argument("--cli-start", type=_iso_date, default=date(2010, 1, 1))
+    bf.add_argument("--end", type=_iso_date, default=None, help="default: yesterday (UTC)")
+    bf.add_argument("--skip-candles", action="store_true")
+    bf.add_argument(
+        "--limit-markets",
+        type=_positive_int,
+        default=None,
+        help="fetch candles for at most N markets per series (smoke tests)",
+    )
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -25,7 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"kweather {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     for name in COMMANDS:
-        if name == "snapshot":
+        if name == "backfill":
+            _add_backfill_parser(sub)
+        elif name == "backtest":
+            _add_backtest_parser(sub)
+        elif name == "snapshot":
             snap = sub.add_parser(name, help="record quotes, order books and forecasts")
             snap.add_argument("--data-dir", type=Path, required=True, help="CSV data directory")
             snap.add_argument("--config", type=Path, default=Path("config.toml"))
@@ -76,6 +134,78 @@ def _snapshot(args: argparse.Namespace) -> int:
     return 1 if summary.status == "failed" else 0
 
 
+def _backfill(args: argparse.Namespace) -> int:
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        print(f"kweather backfill: {exc}", file=sys.stderr)
+        return 2
+    home = Path.home() / ".kweather"
+    data_dir: Path = args.data_dir or home / "data"
+    cache_dir: Path = args.cache_dir or home / "cache"
+    now = datetime.now(UTC)
+    today = now.date()
+    agent = default_user_agent()
+
+    def weather_http(cache: Path | None) -> HttpClient:
+        return HttpClient(agent, min_delay_s=_WEATHER_MIN_DELAY_S, cache_dir=cache)
+
+    kalshi = KalshiClient(
+        config.kalshi.base_url,
+        config.kalshi.fallback_base_url,
+        min_delay_s=config.kalshi.min_delay_s,
+        user_agent=agent,
+    )
+    resolver = StationResolver(weather_http(None), cache_path=data_dir / "stations.json")
+    series = [s.strip() for s in args.series.split(",") if s.strip()] if args.series else None
+    targets = resolve_targets(kalshi, resolver, series, config.kalshi, now)
+    print("backfill series: " + ", ".join(f"{t.series} ({t.station.icao})" for t in targets))
+    sources = BackfillSources(
+        kalshi=kalshi,
+        openmeteo_cached=OpenMeteoClient(weather_http(cache_dir / "openmeteo")),
+        openmeteo_live=OpenMeteoClient(weather_http(None)),
+        iem_cached=weather_http(cache_dir / "iem"),
+        iem_live=weather_http(None),
+    )
+    options = BackfillOptions(
+        data_dir=data_dir,
+        cli_start=args.cli_start,
+        training_start=config.model.training_start,
+        markets_start=args.markets_start,
+        end=args.end or today - timedelta(days=1),
+        today=today,
+        models=config.weather.deterministic_models,
+        skip_candles=args.skip_candles,
+        limit_markets=args.limit_markets,
+    )
+    summary = run_backfill(targets, sources, options)
+    for line in format_summary(summary):
+        print(line)
+    return 0
+
+
+def _backtest(args: argparse.Namespace) -> int:
+    from kweather.backtest.report import write_report
+    from kweather.backtest.run import load_dataset, run_backtest
+
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        print(f"kweather backtest: {exc}", file=sys.stderr)
+        return 2
+    data_dir: Path = args.data_dir or Path.home() / ".kweather" / "data"
+    if not (data_dir / "backtest" / "markets.csv").is_file():
+        print(f"kweather backtest: no backfill found in {data_dir}", file=sys.stderr)
+        return 2
+    result = run_backtest(load_dataset(data_dir), config)
+    path = write_report(result, args.reports_dir)
+    print(
+        f"backtest: {len(result.events)} city-day-decisions, {len(result.fits)} fits, "
+        f"{len(result.trades)} simulated trades; report at {path}"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -84,6 +214,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "snapshot":
         return _snapshot(args)
+    if args.command == "backfill":
+        return _backfill(args)
+    if args.command == "backtest":
+        return _backtest(args)
     print(f"kweather {args.command}: not implemented yet", file=sys.stderr)
     return 1
 

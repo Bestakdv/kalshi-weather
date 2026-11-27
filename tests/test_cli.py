@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,8 @@ import pytest
 import kweather
 from kweather import __main__ as cli
 from kweather.__main__ import main
+from kweather.backtest.dataset import BackfillSummary, Target
+from kweather.markets.stations import Station
 from kweather.scan import RunSummary
 
 
@@ -22,10 +25,17 @@ def test_no_subcommand_returns_2(capsys: pytest.CaptureFixture[str]) -> None:
     assert "usage" in capsys.readouterr().out.lower()
 
 
-@pytest.mark.parametrize("cmd", ["scan", "backfill", "fit", "backtest", "report", "fill", "settle"])
+@pytest.mark.parametrize("cmd", ["scan", "fit", "report", "fill", "settle"])
 def test_subcommands_not_implemented(cmd: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert main([cmd]) == 1
     assert f"kweather {cmd}: not implemented yet" in capsys.readouterr().err
+
+
+def test_backtest_without_backfill_returns_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["backtest", "--data-dir", str(tmp_path)]) == 2
+    assert "no backfill found" in capsys.readouterr().err
 
 
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -95,5 +105,92 @@ def test_snapshot_bad_config_exits_2_without_traceback(
 ) -> None:
     missing = tmp_path / "nope.toml"
     code = main(["snapshot", "--data-dir", str(tmp_path), "--config", str(missing)])
+    assert code == 2
+    assert "file not found" in capsys.readouterr().err
+
+
+CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
+NYC = Station("KNYC", "CLINYC", "Central Park", 40.78, -73.97, 40.0, "America/New_York")
+
+
+def _fake_backfill(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    seen: dict[str, Any] = {}
+
+    def fake_targets(kalshi: Any, resolver: Any, series: Any, kc: Any, now: Any) -> list[Target]:
+        seen["series"] = series
+        return [Target("KXHIGHNY", NYC)]
+
+    def fake_run(targets: Any, sources: Any, options: Any, **kw: Any) -> BackfillSummary:
+        seen["options"] = options
+        seen["sources"] = sources
+        return BackfillSummary([], {"all": (0, 0), "nws": (0, 0), "twc": (0, 0)}, {}, 0)
+
+    monkeypatch.setattr(cli, "resolve_targets", fake_targets)
+    monkeypatch.setattr(cli, "run_backfill", fake_run)
+    return seen
+
+
+def test_backfill_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen = _fake_backfill(monkeypatch)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert main(["backfill", "--config", str(CONFIG)]) == 0
+    opts = seen["options"]
+    assert opts.data_dir == tmp_path / ".kweather" / "data"
+    assert opts.end == datetime.now(UTC).date() - timedelta(days=1)
+    assert opts.cli_start == date(2010, 1, 1)
+    assert opts.training_start == date(2024, 1, 1)
+    assert opts.markets_start == date(2025, 1, 1)
+    assert opts.models == ("gfs_seamless", "ecmwf_ifs025", "icon_seamless", "gem_seamless")
+    assert opts.skip_candles is False
+    assert opts.limit_markets is None
+    assert seen["series"] is None
+    assert "backfill summary" in capsys.readouterr().out
+
+
+def test_backfill_options_are_passed_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fake_backfill(monkeypatch)
+    argv = [
+        "backfill",
+        "--config",
+        str(CONFIG),
+        "--data-dir",
+        str(tmp_path / "d"),
+        "--cache-dir",
+        str(tmp_path / "c"),
+        "--series",
+        "KXHIGHNY, KXHIGHCHI",
+        "--markets-start",
+        "2026-10-01",
+        "--cli-start",
+        "2020-01-01",
+        "--end",
+        "2026-11-01",
+        "--skip-candles",
+        "--limit-markets",
+        "30",
+    ]
+    assert main(argv) == 0
+    opts = seen["options"]
+    assert seen["series"] == ["KXHIGHNY", "KXHIGHCHI"]
+    assert opts.data_dir == tmp_path / "d"
+    assert opts.markets_start == date(2026, 10, 1)
+    assert opts.cli_start == date(2020, 1, 1)
+    assert opts.end == date(2026, 11, 1)
+    assert opts.skip_candles is True
+    assert opts.limit_markets == 30
+
+
+def test_backfill_bad_date_exits_2() -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["backfill", "--end", "yesterday"])
+    assert exc.value.code == 2
+
+
+def test_backfill_bad_config_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(["backfill", "--config", str(tmp_path / "nope.toml"), "--data-dir", str(tmp_path)])
     assert code == 2
     assert "file not found" in capsys.readouterr().err

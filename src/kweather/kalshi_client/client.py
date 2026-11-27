@@ -51,6 +51,11 @@ class KalshiNotFound(KalshiAPIError):
     """HTTP 404."""
 
 
+def _require_aware(value: datetime | None, name: str) -> None:
+    if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+        raise ValueError(f"{name} must be an aware datetime")
+
+
 def _snippet(content: bytes) -> str:
     return content[:200].decode("utf-8", "replace")
 
@@ -172,11 +177,8 @@ class KalshiClient:
         event_ticker: str | None = None,
         min_close_ts: datetime | None = None,
     ) -> list[Market]:
-        if min_close_ts is not None and (
-            min_close_ts.tzinfo is None or min_close_ts.utcoffset() is None
-        ):
-            raise ValueError("min_close_ts must be an aware datetime")
-        params: dict[str, Any] = {"limit": 1000}
+        _require_aware(min_close_ts, "min_close_ts")
+        params: dict[str, Any] = {}
         if series_ticker:
             params["series_ticker"] = series_ticker
         if status:
@@ -185,10 +187,27 @@ class KalshiClient:
             params["event_ticker"] = event_ticker
         if min_close_ts is not None:
             params["min_close_ts"] = int(min_close_ts.timestamp())
+        return self._paginate_markets("/markets", params)
+
+    def list_historical_markets(
+        self, series_ticker: str, min_close_ts: datetime | None = None
+    ) -> list[Market]:
+        """Markets settled before the historical cutoff, newest first.
+
+        The server ignores `min_close_ts` on this path, so it is applied here instead.
+        """
+        _require_aware(min_close_ts, "min_close_ts")
+        markets = self._paginate_markets("/historical/markets", {"series_ticker": series_ticker})
+        if min_close_ts is None:
+            return markets
+        return [m for m in markets if m.close_time is not None and m.close_time >= min_close_ts]
+
+    def _paginate_markets(self, path: str, params: dict[str, Any]) -> list[Market]:
+        params = {"limit": 1000, **params}
         out: dict[str, Market] = {}
         seen_cursors: set[str] = set()
         while True:
-            page = self._get("/markets", params)
+            page = self._get(path, params)
             for raw in page.get("markets") or []:
                 m = parse_market(raw)
                 out.setdefault(m.ticker, m)
