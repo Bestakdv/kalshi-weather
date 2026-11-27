@@ -202,3 +202,36 @@ def test_new_run_id_converts_to_utc_and_rejects_naive() -> None:
     assert new_run_id(datetime(2026, 11, 26, 10, 20, tzinfo=est)).startswith("20261126T152000Z-")
     with pytest.raises(ValueError):
         new_run_id(datetime(2026, 11, 26, 15, 20))
+
+
+def test_observations_schema_and_key() -> None:
+    assert SCHEMAS["observations"] == (
+        "icao",
+        "climate_date",
+        "cli_high_f",
+        "cli_source",
+        "cli_issued_ts",
+        "kalshi_lo_f",
+        "kalshi_hi_f",
+        "agree",
+    )
+    assert KEYS["observations"] == ("icao", "climate_date")
+
+
+def test_observations_upsert_replaces_by_station_and_day(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    day = date(2025, 1, 15)
+    store.upsert("observations", [{"icao": "KNYC", "climate_date": day, "cli_high_f": None}])
+    store.upsert(
+        "observations",
+        [
+            {"icao": "KNYC", "climate_date": day, "cli_high_f": 32, "agree": True},
+            {"icao": "KMDW", "climate_date": day, "cli_high_f": 20},
+        ],
+    )
+    rows = store.read("observations")
+    assert store.path("observations") == tmp_path / "observations.csv"
+    assert [(r["icao"], r["cli_high_f"], r["agree"]) for r in rows] == [
+        ("KMDW", "20", ""),
+        ("KNYC", "32", "true"),
+    ]

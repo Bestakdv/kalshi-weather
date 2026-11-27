@@ -82,6 +82,16 @@ SCHEMAS: Mapping[str, tuple[str, ...]] = {
         "tmax_lst_f",
     ),
     "guards": ("date", "series_ticker", "ticker", "reason", "run_id"),
+    "observations": (
+        "icao",
+        "climate_date",
+        "cli_high_f",
+        "cli_source",
+        "cli_issued_ts",
+        "kalshi_lo_f",
+        "kalshi_hi_f",
+        "agree",
+    ),
 }
 
 KEYS: Mapping[str, tuple[str, ...]] = {
@@ -91,6 +101,7 @@ KEYS: Mapping[str, tuple[str, ...]] = {
     "forecasts": ("run_id", "icao", "climate_date", "model"),
     "ensembles": ("run_id", "icao", "climate_date", "model", "member"),
     "guards": ("date", "series_ticker", "ticker", "reason"),
+    "observations": ("icao", "climate_date"),
 }
 
 _DAILY = frozenset({"quotes", "forecasts", "ensembles"})
