@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import csv
-import json
-import math
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+from backtest_helpers import CONFIG, MODELS, make_data_dir
 
 from kweather.backtest.report import Comparison, passes_alert_bar, write_report
 from kweather.backtest.run import (
@@ -20,166 +18,11 @@ from kweather.backtest.run import (
     simulate,
     walk_forward,
 )
-from kweather.config import load_config
 from kweather.model.features import Decision, build_features
-
-CONFIG = load_config(Path(__file__).resolve().parents[2] / "config.toml")
-MODELS = CONFIG.weather.deterministic_models
-TZ = "America/New_York"
 
 
 def _ts(text: str) -> pd.Timestamp:
     return pd.Timestamp(text, tz="UTC")
-
-
-# ---------- synthetic data dir ----------
-
-
-def _truth(d: date) -> float:
-    doy = d.timetuple().tm_yday
-    return 55.0 + 20.0 * math.sin(2 * math.pi * (doy - 105) / 365.25)
-
-
-def _write(path: Path, header: list[str], rows: list[list[object]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        w = csv.writer(fh, lineterminator="\n")
-        w.writerow(header)
-        w.writerows(rows)
-
-
-def _brackets(center: int) -> list[tuple[int | None, int | None]]:
-    c = center
-    return [
-        (None, c - 5),
-        (c - 4, c - 3),
-        (c - 2, c - 1),
-        (c, c + 1),
-        (c + 2, c + 3),
-        (c + 4, None),
-    ]
-
-
-def make_data_dir(root: Path, market_days: int = 30) -> Path:
-    rng = np.random.default_rng(7)
-    start, end = date(2024, 2, 1), date(2026, 8, 20)
-    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
-    highs = {d: round(_truth(d) + rng.normal(0, 3)) for d in days}
-
-    _write(
-        root / "observations.csv",
-        [
-            "icao",
-            "climate_date",
-            "cli_high_f",
-            "cli_source",
-            "cli_issued_ts",
-            "kalshi_lo_f",
-            "kalshi_hi_f",
-            "agree",
-        ],
-        [["KNYC", d.isoformat(), highs[d], "iem_cli", "", "", "", ""] for d in days],
-    )
-    tmax_rows: list[list[object]] = []
-    for d in days:
-        for m in MODELS:
-            for n in (1, 2, 3):
-                tmax_rows.append(
-                    ["KNYC", d.isoformat(), m, n, round(highs[d] + rng.normal(0.5, 2 + n), 1)]
-                )
-    _write(
-        root / "backtest" / "tmax_previous_runs.csv",
-        ["icao", "climate_date", "model", "day_offset", "tmax_lst_f"],
-        tmax_rows,
-    )
-
-    market_rows: list[list[object]] = []
-    candle_rows: list[list[object]] = []
-    for d in days[-market_days:]:
-        ev = f"KXHIGHNY-{d:%y%b%d}".upper()
-        center = round(_truth(d))
-        close = datetime(d.year, d.month, d.day, tzinfo=UTC) + timedelta(days=1, hours=5)
-        opened = close - timedelta(hours=39)
-        for i, (lo, hi) in enumerate(_brackets(center)):
-            ticker = f"{ev}-B{i}"
-            inside = (lo is None or highs[d] >= lo) and (hi is None or highs[d] <= hi)
-            market_rows.append(
-                [
-                    "".join(ticker),
-                    "KXHIGHNY",
-                    ev,
-                    "KNYC",
-                    d.isoformat(),
-                    "between",
-                    "",
-                    "",
-                    "" if lo is None else lo,
-                    "" if hi is None else hi,
-                    opened.isoformat(),
-                    close.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "yes" if inside else "no",
-                    "nws" if d < date(2026, 8, 14) else "twc",
-                ]
-            )
-            mid = [0.05, 0.15, 0.25, 0.3, 0.15, 0.1][i]
-            # the lowest bracket is a dead tail with no bid, as real books often have
-            bid, ask = (0.0, 0.01) if i == 0 else (mid - 0.02, mid + 0.02)
-            ts = opened
-            while ts <= close:
-                candle_rows.append(
-                    [
-                        ticker,
-                        ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        f"{bid:.2f}",
-                        f"{ask:.2f}",
-                        f"{mid - 0.03:.2f}",
-                        f"{mid + 0.03:.2f}",
-                        f"{mid:.2f}",
-                        "10",
-                        "10",
-                    ]
-                )
-                ts += timedelta(hours=1)
-    _write(
-        root / "backtest" / "markets.csv",
-        [
-            "ticker",
-            "series",
-            "event_ticker",
-            "icao",
-            "climate_date",
-            "strike_type",
-            "floor_strike",
-            "cap_strike",
-            "bracket_lo_f",
-            "bracket_hi_f",
-            "open_time",
-            "close_time",
-            "result",
-            "regime",
-        ],
-        market_rows,
-    )
-    _write(
-        root / "backtest" / "candles" / "KXHIGHNY.csv",
-        [
-            "ticker",
-            "end_period_ts",
-            "yes_bid_close",
-            "yes_ask_close",
-            "price_low",
-            "price_high",
-            "price_close",
-            "volume",
-            "open_interest",
-        ],
-        candle_rows,
-    )
-    (root / "stations.json").write_text(
-        json.dumps({"CLINYC": {"icao": "KNYC", "tz": TZ, "cli_code": "CLINYC"}}),
-        encoding="utf-8",
-    )
-    return root
 
 
 @pytest.fixture(scope="module")
