@@ -616,6 +616,52 @@ def test_stale_model_run_is_noted_once(setup: Setup) -> None:
     assert len(setup.store.read("forecasts", TODAY)) == 2 * len(MODELS)
 
 
+def test_run_time_lookup_failure_keeps_forecasts_with_blank_init(setup: Setup) -> None:
+    failing = MODELS[0]
+    real = setup.om.model_run
+
+    def flaky(model: str) -> ModelRun:
+        if model == failing:
+            setup.om.model_run_calls.append(model)
+            raise HttpError("https://api.open-meteo.com/data/ncep_gfs025/static/meta.json: timeout")
+        return real(model)
+
+    setup.om.model_run = flaky  # type: ignore[method-assign]
+    summary = setup.run()
+    rows = setup.store.read("forecasts", TODAY)
+    assert {r["icao"] for r in rows} == {"KNYC", "KMDW"}
+    assert len(rows) == 2 * len(MODELS)
+    missing = [r for r in rows if r["model"] == failing]
+    assert all(r["init_time"] == "" and r["lead_h"] == "" for r in missing)
+    assert all(r["tmax_lst_f"] != "" for r in missing)
+    others = [r for r in rows if r["model"] != failing]
+    assert all(r["init_time"] == "2026-11-26T12:00:00Z" for r in others)
+    assert summary.status == "partial"
+    assert [n for n in summary.notes if failing in n and "run time" in n] == [summary.notes[0]]
+    assert len(summary.notes) == 1
+    assert setup.om.model_run_calls.count(failing) == 1
+
+
+def test_ensemble_run_time_failure_keeps_members_with_blank_init(setup: Setup) -> None:
+    failing = CONFIG.weather.ensemble_models[0]
+    real = setup.om.ensemble_run
+
+    def flaky(model: str) -> ModelRun:
+        if model == failing:
+            raise HttpError("https://api.open-meteo.com/data/ncep_gefs025/static/meta.json: x")
+        return real(model)
+
+    setup.om.ensemble_run = flaky  # type: ignore[method-assign]
+    summary = setup.run()
+    rows = setup.store.read("ensembles", TODAY)
+    assert {r["icao"] for r in rows} == {"KNYC", "KMDW"}
+    missing = [r for r in rows if r["model"] == failing]
+    assert missing
+    assert all(r["init_time"] == "" for r in missing)
+    assert all(r["init_time"] != "" for r in rows if r["model"] != failing)
+    assert len([n for n in summary.notes if failing in n]) == 1
+
+
 def test_fresh_model_runs_add_no_note(setup: Setup) -> None:
     summary = setup.run()
     assert not any("stale" in n for n in summary.notes)
