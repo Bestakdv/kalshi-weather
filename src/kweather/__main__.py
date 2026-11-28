@@ -19,6 +19,7 @@ from kweather.kalshi_client.client import KalshiClient
 from kweather.markets.stations import StationResolver
 from kweather.ntfy.client import NtfyClient
 from kweather.scan import SnapshotClients, run_snapshot
+from kweather.slots import slot_to_fill
 from kweather.store import Store
 from kweather.weather.openmeteo import OpenMeteoClient
 
@@ -90,9 +91,18 @@ def build_parser() -> argparse.ArgumentParser:
             snap.add_argument(
                 "--dry-run", action="store_true", help="print notifications instead of sending"
             )
+            snap.add_argument(
+                "--once-per-slot",
+                action="store_true",
+                help="skip unless a scheduled slot is open and has no ok run yet",
+            )
         else:
             sub.add_parser(name, help=f"{name} (not implemented yet)")
     return parser
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 def _build_clients(config: Config, data_dir: Path) -> SnapshotClients:
@@ -118,11 +128,19 @@ def _snapshot(args: argparse.Namespace) -> int:
         print(f"kweather snapshot: {exc}", file=sys.stderr)
         return 2
     data_dir: Path = args.data_dir
+    store = Store(data_dir)
+    now = _utcnow()
+    if args.once_per_slot:
+        slot, reason = slot_to_fill(now, store.read("runs"))
+        if slot is None:
+            print(f"snapshot skipped: {reason}")
+            return 0
+        print(f"snapshot: {reason}")
     summary = run_snapshot(
         config,
-        Store(data_dir),
+        store,
         _build_clients(config, data_dir),
-        now=datetime.now(UTC),
+        now=now,
         dry_run=args.dry_run,
     )
     print(

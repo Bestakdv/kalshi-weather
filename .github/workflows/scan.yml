@@ -1,11 +1,13 @@
 name: scan
 
 on:
+  # Slots are 12:20, 15:20, 19:20 and 23:20 UTC. GitHub starts scheduled jobs late or drops
+  # them under load, so each slot gets four triggers over its first 90 minutes. Scheduled runs
+  # pass --once-per-slot: the first trigger that finds no ok run in its slot does the snapshot,
+  # the rest exit straight away.
   schedule:
-    - cron: "20 12 * * *"
-    - cron: "20 15 * * *"
-    - cron: "20 19 * * *"
-    - cron: "20 23 * * *"
+    - cron: "20,47 12,15,19,23 * * *"
+    - cron: "17,47 13,16,20,0 * * *"
   workflow_dispatch:
 
 permissions:
@@ -36,9 +38,11 @@ jobs:
       - run: pip install .
 
       - name: Record snapshot
-        run: python -m kweather snapshot --data-dir datastore
+        run: python -m kweather snapshot --data-dir datastore $SLOT_FLAG
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          # Manual runs always snapshot; scheduled ones skip slots that are already filled.
+          SLOT_FLAG: ${{ github.event_name == 'schedule' && '--once-per-slot' || '' }}
 
       - name: Commit data
         if: always()
