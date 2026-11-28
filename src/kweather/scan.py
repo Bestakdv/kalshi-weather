@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -82,8 +82,9 @@ class _Snapshot:
         self.dry_run = dry_run
         self.notes: list[str] = []
         self.n_markets = 0
-        self.model_runs: dict[str, ModelRun] = {}
-        self.ensemble_runs: dict[str, ModelRun] = {}
+        # None marks a run-time lookup that failed; it is not retried within the run.
+        self.model_runs: dict[str, ModelRun | None] = {}
+        self.ensemble_runs: dict[str, ModelRun | None] = {}
 
     def execute(self) -> RunSummary:
         selected = self._discover()
@@ -265,12 +266,28 @@ class _Snapshot:
             )
         return run
 
+    def _run_time(
+        self, cache: dict[str, ModelRun | None], model: str, lookup: Callable[[str], ModelRun]
+    ) -> datetime | None:
+        """Latest run's init time, or None if its metadata can't be read.
+
+        The run time is only bookkeeping, so a failed lookup must not cost the forecast itself.
+        """
+        if model not in cache:
+            try:
+                cache[model] = self._fresh(lookup(model))
+            except _ERRORS as exc:
+                self.notes.append(f"{model}: run time unavailable: {exc}")
+                cache[model] = None
+        run = cache[model]
+        return None if run is None else run.init_time
+
     def _forecasts(self, station: Station, dates: set[date]) -> None:
         models = self.config.weather.deterministic_models
+        inits = {
+            m: self._run_time(self.model_runs, m, self.clients.openmeteo.model_run) for m in models
+        }
         try:
-            for model in models:
-                if model not in self.model_runs:
-                    self.model_runs[model] = self._fresh(self.clients.openmeteo.model_run(model))
             series = self.clients.openmeteo.forecast(
                 station.lat, station.lon, models, past_days=1, forecast_days=3
             )
@@ -278,7 +295,10 @@ class _Snapshot:
             for day in sorted(dates):
                 start, _ = climate_day_window(day, station.tz)
                 for model in models:
-                    init = self.model_runs[model].init_time
+                    init = inits[model]
+                    lead_h = (
+                        None if init is None else round((start - init).total_seconds() / 3600, 1)
+                    )
                     rows.append(
                         {
                             "run_id": self.run_id,
@@ -287,7 +307,7 @@ class _Snapshot:
                             "climate_date": day,
                             "model": model,
                             "init_time": init,
-                            "lead_h": round((start - init).total_seconds() / 3600, 1),
+                            "lead_h": lead_h,
                             "tmax_lst_f": daily_max_lst(series[model], day, station.tz),
                         }
                     )
@@ -297,16 +317,14 @@ class _Snapshot:
 
     def _ensembles(self, station: Station, dates: set[date]) -> None:
         models = self.config.weather.ensemble_models
+        om = self.clients.openmeteo
+        inits = {m: self._run_time(self.ensemble_runs, m, om.ensemble_run) for m in models}
         try:
-            for model in models:
-                if model not in self.ensemble_runs:
-                    run = self.clients.openmeteo.ensemble_run(model)
-                    self.ensemble_runs[model] = self._fresh(run)
-            members = self.clients.openmeteo.ensemble(station.lat, station.lon, models)
+            members = om.ensemble(station.lat, station.lon, models)
             rows: list[dict[str, Any]] = []
             for day in sorted(dates):
                 for model in models:
-                    init = self.ensemble_runs[model].init_time
+                    init = inits[model]
                     for member, series in members[model].items():
                         rows.append(
                             {
