@@ -22,7 +22,17 @@ from kweather.scan import SnapshotClients, run_snapshot
 from kweather.store import Store
 from kweather.weather.openmeteo import OpenMeteoClient
 
-COMMANDS = ("snapshot", "scan", "backfill", "fit", "backtest", "report", "fill", "settle")
+COMMANDS = (
+    "snapshot",
+    "scan",
+    "backfill",
+    "fit",
+    "backtest",
+    "forward",
+    "report",
+    "fill",
+    "settle",
+)
 
 # Weather hosts get a slower pace than Kalshi: Open-Meteo counts long requests as several calls.
 _WEATHER_MIN_DELAY_S = 1.0
@@ -51,6 +61,24 @@ def _add_backtest_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParse
     bt.add_argument("--data-dir", type=Path, default=None, help=f"default {home / 'data'}")
     bt.add_argument("--reports-dir", type=Path, default=Path("reports"))
     bt.add_argument("--config", type=Path, default=Path("config.toml"))
+
+
+def _add_forward_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    home = Path.home() / ".kweather"
+    fw = sub.add_parser(
+        "forward", help="score the frozen model against the market on live snapshots"
+    )
+    fw.add_argument(
+        "--snapshots",
+        type=Path,
+        default=None,
+        help=f"data-branch checkout, default {home / 'snapshots'}",
+    )
+    fw.add_argument(
+        "--data-dir", type=Path, default=None, help=f"backfill, default {home / 'data'}"
+    )
+    fw.add_argument("--reports-dir", type=Path, default=Path("reports"))
+    fw.add_argument("--config", type=Path, default=Path("config.toml"))
 
 
 def _add_backfill_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -83,6 +111,8 @@ def build_parser() -> argparse.ArgumentParser:
             _add_backfill_parser(sub)
         elif name == "backtest":
             _add_backtest_parser(sub)
+        elif name == "forward":
+            _add_forward_parser(sub)
         elif name == "snapshot":
             snap = sub.add_parser(name, help="record quotes, order books and forecasts")
             snap.add_argument("--data-dir", type=Path, required=True, help="CSV data directory")
@@ -206,6 +236,37 @@ def _backtest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _forward(args: argparse.Namespace) -> int:
+    from kweather.backtest.forward import load_snapshots, run_forward, write_forward_report
+    from kweather.backtest.run import load_dataset
+
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        print(f"kweather forward: {exc}", file=sys.stderr)
+        return 2
+    home = Path.home() / ".kweather"
+    snap_dir: Path = args.snapshots or home / "snapshots"
+    data_dir: Path = args.data_dir or home / "data"
+    if not (snap_dir / "runs.csv").is_file():
+        print(f"kweather forward: no snapshots found in {snap_dir}", file=sys.stderr)
+        return 2
+    if not (data_dir / "backtest" / "markets.csv").is_file():
+        print(f"kweather forward: no backfill found in {data_dir}", file=sys.stderr)
+        return 2
+    reports: Path = args.reports_dir
+    result = run_forward(
+        load_snapshots(snap_dir), load_dataset(data_dir), config, reports / "forward_fits.json"
+    )
+    path = write_forward_report(result, reports)
+    n_dates = result.events["climate_date"].nunique() if len(result.events) else 0
+    print(
+        f"forward: {len(result.events)} scored city-day-decisions over {n_dates} dates, "
+        f"{result.waiting} events waiting to settle; report at {path}"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -218,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
         return _backfill(args)
     if args.command == "backtest":
         return _backtest(args)
+    if args.command == "forward":
+        return _forward(args)
     print(f"kweather {args.command}: not implemented yet", file=sys.stderr)
     return 1
 

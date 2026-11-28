@@ -31,6 +31,13 @@ def test_subcommands_not_implemented(cmd: str, capsys: pytest.CaptureFixture[str
     assert f"kweather {cmd}: not implemented yet" in capsys.readouterr().err
 
 
+def test_forward_without_snapshots_returns_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["forward", "--snapshots", str(tmp_path), "--data-dir", str(tmp_path)]) == 2
+    assert "no snapshots found" in capsys.readouterr().err
+
+
 def test_backtest_without_backfill_returns_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
