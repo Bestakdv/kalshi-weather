@@ -201,3 +201,96 @@ def test_backfill_bad_config_exits_2(tmp_path: Path, capsys: pytest.CaptureFixtu
     code = main(["backfill", "--config", str(tmp_path / "nope.toml"), "--data-dir", str(tmp_path)])
     assert code == 2
     assert "file not found" in capsys.readouterr().err
+
+
+# --- forward --refresh --------------------------------------------------------
+
+
+def _forward_argv(tmp_path: Path, *extra: str) -> list[str]:
+    return [
+        "forward",
+        "--config",
+        str(CONFIG),
+        "--snapshots",
+        str(tmp_path / "snaps"),
+        "--data-dir",
+        str(tmp_path / "data"),
+        *extra,
+    ]
+
+
+def _record_steps(monkeypatch: pytest.MonkeyPatch, pull_error: str | None = None) -> list[str]:
+    steps: list[str] = []
+
+    def fake_pull(snap_dir: Path) -> str | None:
+        steps.append(f"pull {snap_dir.name}")
+        return pull_error
+
+    def fake_score(args: Any) -> int:
+        steps.append("score")
+        return 0
+
+    monkeypatch.setattr(cli, "_pull_snapshots", fake_pull)
+    monkeypatch.setattr(cli, "_score_forward", fake_score)
+    return steps
+
+
+def test_forward_refresh_pulls_then_backfills_then_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps = _record_steps(monkeypatch)
+    seen = _fake_backfill(monkeypatch)
+    assert main(_forward_argv(tmp_path, "--refresh")) == 0
+    assert steps == ["pull snaps", "score"]
+    opts = seen["options"]
+    assert opts.skip_candles is True
+    assert opts.data_dir == tmp_path / "data"
+    assert opts.end == datetime.now(UTC).date() - timedelta(days=1)
+
+
+def test_forward_refresh_stops_when_pull_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    steps = _record_steps(monkeypatch, pull_error="not a git repository")
+    seen = _fake_backfill(monkeypatch)
+    assert main(_forward_argv(tmp_path, "--refresh")) == 1
+    assert steps == ["pull snaps"]
+    assert "options" not in seen
+    assert "not a git repository" in capsys.readouterr().err
+
+
+def test_forward_without_refresh_only_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps = _record_steps(monkeypatch)
+    seen = _fake_backfill(monkeypatch)
+    assert main(_forward_argv(tmp_path)) == 0
+    assert steps == ["score"]
+    assert "options" not in seen
+
+
+def _git(*args: str, cwd: Path) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def test_pull_snapshots_fast_forwards_a_checkout(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git("init", "-q", "-b", "data", cwd=origin)
+    _git("config", "user.email", "t@example.com", cwd=origin)
+    _git("config", "user.name", "t", cwd=origin)
+    (origin / "runs.csv").write_text("run_id\n", encoding="utf-8")
+    _git("add", ".", cwd=origin)
+    _git("commit", "-q", "-m", "first", cwd=origin)
+    _git("clone", "-q", str(origin), "snaps", cwd=tmp_path)
+    (origin / "runs.csv").write_text("run_id\nr2\n", encoding="utf-8")
+    _git("commit", "-q", "-am", "second", cwd=origin)
+
+    assert cli._pull_snapshots(tmp_path / "snaps") is None
+    assert (tmp_path / "snaps" / "runs.csv").read_text(encoding="utf-8") == "run_id\nr2\n"
+
+
+def test_pull_snapshots_reports_a_folder_that_is_not_a_checkout(tmp_path: Path) -> None:
+    error = cli._pull_snapshots(tmp_path)
+    assert error is not None
+    assert str(tmp_path) in error

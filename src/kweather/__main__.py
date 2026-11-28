@@ -1,6 +1,7 @@
 """Command-line entry point."""
 
 import argparse
+import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -80,6 +81,11 @@ def _add_forward_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser
     )
     fw.add_argument("--reports-dir", type=Path, default=Path("reports"))
     fw.add_argument("--config", type=Path, default=Path("config.toml"))
+    fw.add_argument(
+        "--refresh",
+        action="store_true",
+        help="first pull new snapshots and refresh official highs (backfill --skip-candles)",
+    )
 
 
 def _add_backfill_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -254,7 +260,43 @@ def _backtest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pull_snapshots(snap_dir: Path) -> str | None:
+    """Fast-forward the data-branch checkout; return an error message, or None on success."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(snap_dir), "pull", "--ff-only", "--quiet"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        return f"could not run git: {exc}"
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        return f"git pull in {snap_dir} failed: {detail}"
+    return None
+
+
 def _forward(args: argparse.Namespace) -> int:
+    home = Path.home() / ".kweather"
+    args.snapshots = args.snapshots or home / "snapshots"
+    args.data_dir = args.data_dir or home / "data"
+    if args.refresh:
+        print(f"forward: pulling new snapshots into {args.snapshots}")
+        error = _pull_snapshots(args.snapshots)
+        if error is not None:
+            print(f"kweather forward: {error}", file=sys.stderr)
+            return 1
+        print("forward: refreshing official highs (backfill --skip-candles)")
+        backfill_argv = ["backfill", "--skip-candles", "--data-dir", str(args.data_dir)]
+        backfill_args = build_parser().parse_args([*backfill_argv, "--config", str(args.config)])
+        code = _backfill(backfill_args)
+        if code != 0:
+            return code
+    return _score_forward(args)
+
+
+def _score_forward(args: argparse.Namespace) -> int:
     from kweather.backtest.forward import load_snapshots, run_forward, write_forward_report
     from kweather.backtest.run import load_dataset
 
@@ -263,9 +305,8 @@ def _forward(args: argparse.Namespace) -> int:
     except ConfigError as exc:
         print(f"kweather forward: {exc}", file=sys.stderr)
         return 2
-    home = Path.home() / ".kweather"
-    snap_dir: Path = args.snapshots or home / "snapshots"
-    data_dir: Path = args.data_dir or home / "data"
+    snap_dir: Path = args.snapshots
+    data_dir: Path = args.data_dir
     if not (snap_dir / "runs.csv").is_file():
         print(f"kweather forward: no snapshots found in {snap_dir}", file=sys.stderr)
         return 2
