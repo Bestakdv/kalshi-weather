@@ -248,6 +248,25 @@ def test_forward_refresh_pulls_then_backfills_then_scores(
     assert opts.end == datetime.now(UTC).date() - timedelta(days=1)
 
 
+def _write_series(path: Path, *series: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = "".join(f"{s}-26NOV28-B50.5,{s}\n" for s in series)
+    path.write_text("ticker,series\n" + rows, encoding="utf-8")
+
+
+def test_forward_refresh_keeps_every_logged_and_backfilled_city(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The backfill rewrites its files with only the series it is given, so the refresh must
+    # name every city the snapshots logged and every city already backfilled.
+    _record_steps(monkeypatch)
+    seen = _fake_backfill(monkeypatch)
+    _write_series(tmp_path / "snaps" / "markets.csv", "KXHIGHNY", "KXHIGHAUS", "KXHIGHAUS")
+    _write_series(tmp_path / "data" / "backtest" / "markets.csv", "KXHIGHTSFO", "KXHIGHNY")
+    assert main(_forward_argv(tmp_path, "--refresh")) == 0
+    assert seen["series"] == ["KXHIGHAUS", "KXHIGHNY", "KXHIGHTSFO"]
+
+
 def test_forward_refresh_stops_when_pull_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
