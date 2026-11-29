@@ -1,14 +1,20 @@
 name: scan
 
 on:
-  # Slots are 12:20, 15:20, 19:20 and 23:20 UTC. GitHub starts scheduled jobs late or drops
-  # them under load, so each slot gets four triggers over its first 90 minutes. Scheduled runs
-  # pass --once-per-slot: the first trigger that finds no ok run in its slot does the snapshot,
-  # the rest exit straight away.
+  # Slots are 12:20, 15:20, 19:20 and 23:20 UTC. GitHub starts scheduled jobs late and can drop
+  # them under load (it has dropped every morning slot so far), so an outside scheduler also
+  # starts this workflow through the API at each slot with slot_only=true. The cron triggers
+  # stay as backups. Every slot-only run passes --once-per-slot: the first one that finds no ok
+  # run in its slot does the snapshot, the rest exit straight away.
   schedule:
     - cron: "20,47 12,15,19,23 * * *"
     - cron: "17,47 13,16,20,0 * * *"
   workflow_dispatch:
+    inputs:
+      slot_only:
+        description: "Skip unless a slot is open and has no ok run yet"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -41,8 +47,9 @@ jobs:
         run: python -m kweather snapshot --data-dir datastore $SLOT_FLAG
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          # Manual runs always snapshot; scheduled ones skip slots that are already filled.
-          SLOT_FLAG: ${{ github.event_name == 'schedule' && '--once-per-slot' || '' }}
+          # Scheduled and slot-only runs skip slots that are already filled; other manual runs
+          # always snapshot.
+          SLOT_FLAG: ${{ (github.event_name == 'schedule' || inputs.slot_only) && '--once-per-slot' || '' }}
 
       - name: Commit data
         if: always()

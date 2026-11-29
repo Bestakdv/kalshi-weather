@@ -136,6 +136,16 @@ def test_primary_trigger_is_at_each_slot_time() -> None:
         assert (clock.hour, clock.minute) in triggers
 
 
+def test_outside_trigger_can_ask_for_a_slot_only_run() -> None:
+    text = (ROOT / ".github" / "workflows" / "scan.yml").read_text(encoding="utf-8")
+    assert re.search(r"workflow_dispatch:\s+inputs:\s+slot_only:", text)
+    flag = re.search(r"SLOT_FLAG: \$\{\{ (.+) \}\}", text)
+    assert flag is not None
+    assert flag.group(1) == (
+        "(github.event_name == 'schedule' || inputs.slot_only) && '--once-per-slot' || ''"
+    )
+
+
 # ---------- the CLI flag ----------
 
 
