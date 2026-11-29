@@ -46,3 +46,6 @@ files = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# Live checks hit the real APIs and take minutes; run them with `pytest -m live`.
+addopts = "-m 'not live'"
+markers = ["live: runs real commands against the real APIs (skipped by default)"]
