@@ -522,7 +522,7 @@ def write_forward_report(result: ForwardResult, out_dir: Path, now: datetime | N
     lines += [
         "",
         f"Official highs in the backfill run through {result.obs_end}; the recent-bias "
-        "feature uses them. Refresh with `kweather backfill --skip-candles`.",
+        "feature uses them. Refresh with `kweather forward --refresh`.",
         "",
     ]
     path = out_dir / "forward.md"

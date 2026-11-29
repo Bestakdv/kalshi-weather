@@ -1,6 +1,7 @@
 """Command-line entry point."""
 
 import argparse
+import csv
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
@@ -84,7 +85,7 @@ def _add_forward_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser
     fw.add_argument(
         "--refresh",
         action="store_true",
-        help="first pull new snapshots and refresh official highs (backfill --skip-candles)",
+        help="first pull new snapshots and refresh official highs for every logged city",
     )
 
 
@@ -277,6 +278,21 @@ def _pull_snapshots(snap_dir: Path) -> str | None:
     return None
 
 
+def _refresh_series(snap_dir: Path, data_dir: Path) -> list[str]:
+    """Every series the snapshots logged or the backfill already holds, sorted.
+
+    The backfill rewrites its files with only the series it is given, and without a list it
+    picks today's top cities. Naming all of them keeps the forward test's cities in the
+    backfill and never drops one that is already there.
+    """
+    found: set[str] = set()
+    for path in (snap_dir / "markets.csv", data_dir / "backtest" / "markets.csv"):
+        if path.is_file():
+            with path.open(encoding="utf-8", newline="") as fh:
+                found.update(row["series"] for row in csv.DictReader(fh) if row.get("series"))
+    return sorted(found)
+
+
 def _forward(args: argparse.Namespace) -> int:
     home = Path.home() / ".kweather"
     args.snapshots = args.snapshots or home / "snapshots"
@@ -289,6 +305,9 @@ def _forward(args: argparse.Namespace) -> int:
             return 1
         print("forward: refreshing official highs (backfill --skip-candles)")
         backfill_argv = ["backfill", "--skip-candles", "--data-dir", str(args.data_dir)]
+        series = _refresh_series(args.snapshots, args.data_dir)
+        if series:
+            backfill_argv += ["--series", ",".join(series)]
         backfill_args = build_parser().parse_args([*backfill_argv, "--config", str(args.config)])
         code = _backfill(backfill_args)
         if code != 0:
