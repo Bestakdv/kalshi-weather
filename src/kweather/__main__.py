@@ -16,8 +16,8 @@ from kweather.backtest.dataset import (
     run_backfill,
 )
 from kweather.config import Config, ConfigError, load_config
-from kweather.http import HttpClient, default_user_agent
-from kweather.kalshi_client.client import KalshiClient
+from kweather.http import HttpClient, HttpError, default_user_agent
+from kweather.kalshi_client.client import KalshiAPIError, KalshiClient
 from kweather.markets.stations import StationResolver
 from kweather.ntfy.client import NtfyClient
 from kweather.scan import SnapshotClients, run_snapshot
@@ -191,6 +191,19 @@ def _snapshot(args: argparse.Namespace) -> int:
 
 def _backfill(args: argparse.Namespace) -> int:
     try:
+        return _run_backfill(args)
+    except (HttpError, KalshiAPIError) as exc:
+        # A source that stays down past the retries is not a bug: name it, skip the traceback.
+        print(
+            f"kweather backfill: a data source did not answer: {exc}\n"
+            "  The site may be down; try again later.",
+            file=sys.stderr,
+        )
+        return 1
+
+
+def _run_backfill(args: argparse.Namespace) -> int:
+    try:
         config = load_config(args.config)
     except ConfigError as exc:
         print(f"kweather backfill: {exc}", file=sys.stderr)
@@ -311,6 +324,7 @@ def _forward(args: argparse.Namespace) -> int:
         backfill_args = build_parser().parse_args([*backfill_argv, "--config", str(args.config)])
         code = _backfill(backfill_args)
         if code != 0:
+            print("kweather forward: refresh stopped, report not updated", file=sys.stderr)
             return code
     return _score_forward(args)
 
