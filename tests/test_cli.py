@@ -10,6 +10,8 @@ import kweather
 from kweather import __main__ as cli
 from kweather.__main__ import main
 from kweather.backtest.dataset import BackfillSummary, Target
+from kweather.http import HttpError
+from kweather.kalshi_client.client import KalshiAPIError
 from kweather.markets.stations import Station
 from kweather.scan import RunSummary
 
@@ -120,7 +122,9 @@ CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 NYC = Station("KNYC", "CLINYC", "Central Park", 40.78, -73.97, 40.0, "America/New_York")
 
 
-def _fake_backfill(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def _fake_backfill(
+    monkeypatch: pytest.MonkeyPatch, fail_with: Exception | None = None
+) -> dict[str, Any]:
     seen: dict[str, Any] = {}
 
     def fake_targets(kalshi: Any, resolver: Any, series: Any, kc: Any, now: Any) -> list[Target]:
@@ -130,6 +134,8 @@ def _fake_backfill(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     def fake_run(targets: Any, sources: Any, options: Any, **kw: Any) -> BackfillSummary:
         seen["options"] = options
         seen["sources"] = sources
+        if fail_with is not None:
+            raise fail_with
         return BackfillSummary([], {"all": (0, 0), "nws": (0, 0), "twc": (0, 0)}, {}, 0)
 
     monkeypatch.setattr(cli, "resolve_targets", fake_targets)
@@ -276,6 +282,44 @@ def test_forward_refresh_stops_when_pull_fails(
     assert steps == ["pull snaps"]
     assert "options" not in seen
     assert "not a git repository" in capsys.readouterr().err
+
+
+_IEM_DOWN = HttpError(
+    "Giving up on https://mesonet.agron.iastate.edu/json/cli.py?station=KAUS&year=2026 "
+    "after 4 attempts: ConnectTimeout"
+)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [_IEM_DOWN, KalshiAPIError("https://api.elections.kalshi.com/x", None, "timed out")],
+)
+def test_backfill_source_down_exits_1_with_one_line(
+    error: Exception,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _fake_backfill(monkeypatch, fail_with=error)
+    code = main(["backfill", "--config", str(CONFIG), "--data-dir", str(tmp_path)])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("kweather backfill: a data source did not answer: ")
+    assert str(error) in err
+    assert "try again later" in err
+    assert "Traceback" not in err
+
+
+def test_forward_refresh_stops_when_a_source_is_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    steps = _record_steps(monkeypatch)
+    _fake_backfill(monkeypatch, fail_with=_IEM_DOWN)
+    assert main(_forward_argv(tmp_path, "--refresh")) == 1
+    assert steps == ["pull snaps"]
+    err = capsys.readouterr().err
+    assert "mesonet.agron.iastate.edu" in err
+    assert "kweather forward: refresh stopped, report not updated" in err
 
 
 def test_forward_without_refresh_only_scores(
