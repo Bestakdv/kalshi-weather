@@ -25,6 +25,8 @@ concurrency:
 
 jobs:
   scan:
+    # Off unless a repository opts in: a run needs a `data` branch to write to.
+    if: vars.RUN_SNAPSHOTS == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
