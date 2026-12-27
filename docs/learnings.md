@@ -32,7 +32,7 @@ This project is a read-only bot that compares a weather-forecast model with Kals
 
 ## Forecasting and statistics
 
-**Data leakage makes a model look better than it is.** If a model trains on forecasts issued *after* the moment it's pretending to decide, it's peeking at the answer. One popular historical-forecast dataset is stitched from the first hours of each forecast run, which is almost an observation. I switched to fixed-lead forecasts and wrote tests that fail if any feature uses data published after the decision time. That includes the official high, which isn't published until the next morning.
+**Data leakage makes a model look better than it is.** If a model trains on forecasts issued *after* the moment it's pretending to decide, it's peeking at the answer. One popular historical-forecast dataset is stitched from the first hours of each forecast run, which is almost an observation. I switched to fixed-lead forecasts and wrote tests for the cutoffs on every feature, including the official high, which isn't published until the next morning. Even then, I later found a report issued later than my cutoff assumed: a rule about *dates* is not the same as checking when each value was actually published.
 
 **A forecast should be a distribution, not a number.** The model (nonhomogeneous Gaussian regression, a standard weather post-processing method) predicts a mean and an uncertainty, fit by minimizing CRPS, a score that rewards being both accurate and honest about uncertainty. Turning that into bracket probabilities lets me score it the same way as the market.
 
@@ -42,4 +42,6 @@ This project is a read-only bot that compares a weather-forecast model with Kals
 
 **Walk forward, hold out, and don't touch the holdout.** The backtest refits the model monthly using only data available at the time. The last four months are a holdout I never tuned on. My model lost to the market there. Instead of tweaking it until the holdout looked better, which would just fit the model to that data, I froze the model and started a forward test on days it has never seen.
 
-**A negative result is still a result.** The model is well calibrated: when it says 20%, it happens about 20% of the time. It's just less sharp than traders who see the newest forecasts and live observations. Showing that clearly, with the method that showed it, was worth more to me than a backtest that looked good.
+**A negative result is still a result.** In the backtest the model was well calibrated: when it said 20%, it happened about 20% of the time. It was just less sharp than traders who see the newest forecasts and live observations. Showing that clearly, with the method that showed it, was worth more to me than a backtest that looked good.
+
+**Decide what would make you stop before you see the results.** I set the bar for building trade alerts in advance: match or beat the market, or show that the model's disagreements predict outcomes. The forward test ran for 30 dates on a frozen model. The market won on 27 of them, and where my model disagreed with it, the model was usually the one that was wrong. Because the bar was already written down, ending the project was a straightforward call instead of a search for one more tweak.
