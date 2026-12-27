@@ -37,7 +37,7 @@ Full reports: [backtest](reports/backtest.md) · [forward test](reports/forward.
 
 ## How it works
 
-1. `snapshot` records quotes, order books, forecasts and ensemble members at set times each day (GitHub Actions, stored as CSV on the `data` branch).
+1. `snapshot` records quotes, order books, forecasts and ensemble members at set times each day and stores them as CSV. GitHub Actions ran it on a schedule during the forward test.
 2. `backfill` collects settled markets, hourly prices, official highs and past forecasts.
 3. `backtest` refits the model month by month on data available at the time.
 4. `forward` scores the frozen model against the market on the logged snapshots.
@@ -50,10 +50,17 @@ Python 3.12 or newer.
 pip install -e ".[dev]"
 python -m kweather backfill
 python -m kweather backtest
-python -m kweather forward --refresh
 ```
 
-`forward` reads snapshots from a checkout of the `data` branch in `~/.kweather/snapshots`.
+The snapshots behind the forward-test results are not published, because Kalshi's data terms restrict sharing its market data. The score for each city, day and decision time is in [forward_events.csv](reports/forward_events.csv).
+
+To run a forward test of your own, record snapshots at the decision times (12:20, 15:20 and 23:20 UTC), wait for those days to settle, then score them:
+
+```
+python -m kweather snapshot --data-dir "$HOME/.kweather/snapshots"
+python -m kweather backfill --skip-candles
+python -m kweather forward
+```
 
 Checks: `ruff check . && ruff format --check . && mypy src && pytest -q`
 
